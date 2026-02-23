@@ -1,0 +1,665 @@
+= Practice 1 - Task 3: Architecture & Design Analysis
+:toc:
+:toc-title: Table of Contents
+
+== 1. Modulith Application
+
+=== 1.1 High-Level Module Diagram
+
+[source,text]
+----
+┌──────────────────────────────────────────────────────────────────────────┐
+│                         Modulith.WebApi                                 │
+│              (Presentation / Composition Root)                          │
+│  Registers modules, maps endpoints, configures MediatR pipeline        │
+└───────┬──────────┬────────────────┬──────────────┬───────────────────────┘
+        │          │                │              │
+        ▼          ▼                ▼              ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+│   Products   │ │   Baskets    │ │    Orders    │ │    Users     │
+│    Module    │ │    Module    │ │    Module    │ │    Module    │
+└──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └──────┬───────┘
+       │                │                │                │
+       ▼                ▼                ▼                ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+│  Products    │ │  Baskets     │ │   Orders     │ │   Users      │
+│  .Contracts  │ │  .Contracts  │ │  .Contracts  │ │  .Contracts  │
+└──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └──────┬───────┘
+       │                │                │                │
+       └────────────────┴────────┬───────┴────────────────┘
+                                 ▼
+                      ┌─────────────────────┐
+                      │   SharedKernel      │
+                      │  (DDD Abstractions) │
+                      └─────────┬───────────┘
+                                │
+                      ┌─────────┴───────────┐
+                      │    Persistence      │
+                      │  (EF Core Base)     │
+                      └─────────┬───────────┘
+                                │
+                      ┌─────────┴───────────┐
+                      │   Infrastructure    │
+                      │ (Cross-Cutting)     │
+                      └─────────────────────┘
+
+Inter-module dependencies (via .Contracts only):
+
+  Baskets ──→ Orders.Contracts      (sends AddOrderCommand at checkout)
+  Baskets ──→ Products.Contracts    (registers ProductUpdateQuantityEvent,
+                                     ProductRollbackEvent)
+  Products ──→ Baskets.Contracts    (registers BasketItemDeletedIntegrationEvent)
+  Orders ──→ Baskets.Contracts      (listens for basket events)
+  Orders ──→ Orders.Contracts       (handles AddOrderCommand)
+  Users ──→ Baskets.Contracts       (project reference, no active usage)
+  Users ──→ Orders.Contracts        (project reference, no active usage)
+----
+
+=== 1.2 Module Deep-Dive: Products Module
+
+[source,text]
+----
+Modulith.Modules.Products
+├── AssemblyReference.cs
+├── Extension.cs
+├── Modulith.Modules.Products.csproj
+│
+├── Domain/                                           (Domain Layer)
+│   ├── ProductAggregate/
+│   │   ├── Product.cs                                (Aggregate Root, IAggregateRoot)
+│   │   ├── Enums/
+│   │   │   └── ProductStatus.cs                      (SmartEnum: InStock/OutOfStock)
+│   │   ├── ValueObjects/
+│   │   │   ├── ProductPrice.cs                       (Value Object with validation)
+│   │   │   └── ProductImage.cs                       (Value Object with validation)
+│   │   └── Specifications/
+│   │       ├── ProductByIdSpec.cs                    (Ardalis.Specification)
+│   │       └── ProductsFilterSpec.cs                 (Ardalis.Specification)
+│   │
+│   └── CategoryAggregate/
+│       ├── Category.cs                               (Aggregate Root, IAggregateRoot)
+│       └── Specifications/
+│           └── CategoryByIdSpec.cs                   (Ardalis.Specification)
+│
+├── UseCases/                                         (Application Layer - CQRS)
+│   ├── Products/
+│   │   ├── AddItem/
+│   │   │   ├── AddItemCommand.cs
+│   │   │   ├── AddItemCommandHandler.cs
+│   │   │   └── AddItemCommandValidator.cs
+│   │   ├── UpdateItem/
+│   │   │   ├── UpdateItemCommand.cs
+│   │   │   ├── UpdateItemCommandHandler.cs
+│   │   │   └── UpdateItemCommandValidator.cs
+│   │   ├── DeleteItem/
+│   │   │   ├── DeleteItemCommand.cs
+│   │   │   ├── DeleteItemCommandHandler.cs
+│   │   │   └── DeleteItemCommandValidator.cs
+│   │   ├── GetItem/
+│   │   │   ├── GetItemQuery.cs
+│   │   │   ├── GetItemQueryHandler.cs
+│   │   │   └── GetItemQueryValidator.cs
+│   │   └── ListItems/
+│   │       ├── ListItemsQuery.cs
+│   │       ├── ListItemsQueryHandler.cs
+│   │       └── ListItemsQueryValidator.cs
+│   │
+│   └── Categories/
+│       ├── AddItem/
+│       │   ├── AddItemCommand.cs
+│       │   ├── AddItemCommandHandler.cs
+│       │   └── AddItemCommandValidator.cs
+│       ├── UpdateItem/
+│       │   ├── UpdateItemCommand.cs
+│       │   ├── UpdateItemCommandHandler.cs
+│       │   └── UpdateItemCommandValidator.cs
+│       ├── DeleteItem/
+│       │   ├── DeleteItemCommand.cs
+│       │   ├── DeleteItemCommandHandler.cs
+│       │   └── DeleteItemCommandValidator.cs
+│       ├── GetItem/
+│       │   ├── GetItemQuery.cs
+│       │   ├── GetItemQueryHandler.cs
+│       │   └── GetItemQueryValidator.cs
+│       └── ListItems/
+│           ├── ListItemsQuery.cs
+│           └── ListItemsQueryHandler.cs
+│
+├── Endpoints/                                        (Presentation Layer)
+│   ├── Products/
+│   │   ├── Create.cs
+│   │   ├── Create.Request.cs
+│   │   ├── Create.Response.cs
+│   │   ├── Update.cs
+│   │   ├── Update.Request.cs
+│   │   ├── Update.Response.cs
+│   │   ├── Delete.cs
+│   │   ├── Delete.Request.cs
+│   │   ├── Get.cs
+│   │   ├── Get.Request.cs
+│   │   ├── List.cs
+│   │   ├── List.Request.cs
+│   │   └── List.Response.cs
+│   │
+│   └── Categories/
+│       ├── Create.cs
+│       ├── Create.Request.cs
+│       ├── Create.Response.cs
+│       ├── Update.cs
+│       ├── Update.Request.cs
+│       ├── Update.Response.cs
+│       ├── Delete.cs
+│       ├── Delete.Request.cs
+│       ├── Get.cs
+│       ├── Get.Request.cs
+│       ├── List.cs
+│       └── List.Response.cs
+│
+├── ViewModels/                                       (DTOs)
+│   ├── ProductVm.cs
+│   └── CategoryVm.cs
+│
+├── Integrations/                                     (Event Handlers)
+│   ├── ProductUpdateQuantityEventHandler.cs          (Listens to basket events)
+│   └── ProductRollbackEventHandler.cs                (Handles rollback on failures)
+│
+└── Infrastructures/                                  (Infrastructure Layer)
+    ├── Data/
+    │   ├── ProductDbContext.cs                       (Module-specific DbContext)
+    │   ├── ProductRepository.cs                      (Generic repository, Ardalis.Specification)
+    │   ├── Extension.cs                              (DB registration)
+    │   ├── Configurations/
+    │   │   ├── ProductConfiguration.cs               (EF entity configuration)
+    │   │   └── CategoryConfiguration.cs              (EF entity configuration)
+    │   ├── Migrations/
+    │   │   ├── 20240423102755_Initialize-Database.cs
+    │   │   ├── 20240423102755_Initialize-Database.Designer.cs
+    │   │   └── ProductDbContextModelSnapshot.cs
+    │   └── CompiledModels/                           (AOT-ready compiled models)
+    │       ├── ProductDbContextModel.cs
+    │       ├── ProductDbContextModelBuilder.cs
+    │       ├── ProductEntityType.cs
+    │       ├── ProductImageEntityType.cs
+    │       ├── ProductPriceEntityType.cs
+    │       └── CategoryEntityType.cs
+    │
+    └── Storage/
+        ├── Extension.cs                              (Azure Storage registration)
+        └── Azure/
+            ├── IAzureStorage.cs                      (Interface)
+            ├── AzureBlobOption.cs                    (Configuration)
+            └── Internal/
+                └── AzureStorage.cs                   (Implementation)
+----
+
+=== 1.3 Clean Architecture Analysis
+
+==== Layer Identification
+
+[source,text]
+----
+┌──────────────────────────────────────┐
+│         Endpoints (Presentation)     │
+│  Minimal API endpoints, Request/     │
+│  Response DTOs, ViewModels           │
+└──────────────▲───────────────────────┘
+               │
+┌──────────────┴───────────────────────┐
+│      UseCases (Application Layer)    │
+│  Commands, Queries, Handlers,        │
+│  Validators, EventHandlers           │
+└──────────────▲───────────────────────┘
+               │
+┌──────────────┴───────────────────────┐
+│         Domain Layer                 │
+│  Aggregates, Entities, Value Objects,│
+│  Specifications, Domain Events       │
+└──────────────▲───────────────────────┘
+               │
+┌──────────────┴───────────────────────┐
+│     Infrastructure Layer             │
+│  DbContexts, Repositories, Storage, │
+│  EF Configurations, Migrations       │
+└──────────────────────────────────────┘
+----
+
+==== Clean Architecture Compliance
+
+[cols="1,1,2",options="header"]
+|===
+|Rule |Status |Details
+
+|Domain has no infra dependencies
+|PASS
+|`SharedKernel.csproj` has zero infrastructure references. Domain entities depend only on SharedKernel abstractions (`EntityBase`, `IAggregateRoot`, `ValueObject`). Uses Ardalis.GuardClauses for validation (domain-level library, acceptable).
+
+|Application depends only on Domain
+|PASS
+|UseCases (Commands/Queries/Handlers) depend on Domain entities and SharedKernel interfaces (`IRepository<T>`, `ICommand`, `IQuery`). Handlers receive repository interfaces via DI.
+
+|Infrastructure depends inward
+|PASS
+|`Persistence.csproj` references `Infrastructure.csproj` (for shared EF base). Module-level `Infrastructures/Data/` folders contain DbContexts and concrete repositories implementing `IRepository<T>`.
+
+|Endpoints contain no business logic
+|MOSTLY PASS
+|Most endpoints simply dispatch commands/queries via MediatR. *Exception:* `CheckOut.cs` in Baskets contains orchestration logic - it queries the basket, maps to `OrderItemCreateRequest`, and sends `AddOrderCommand`. This is a minor smell; this logic should ideally be an Application-level use case.
+|===
+
+=== 1.4 Domain-Driven Design Analysis
+
+==== Bounded Contexts
+
+The application identifies **4 bounded contexts**, each represented as a separate .NET project with its own `.Contracts` project:
+
+1. **Products** - Product catalog management (Product, Category)
+2. **Baskets** - Shopping cart management (CustomerBasket, BasketItem)
+3. **Orders** - Order management (Order, OrderItem)
+4. **Users** - User/identity management (ApplicationUser, Address)
+
+Boundaries are *explicit at the project level*. Each module is a separate `.csproj` and can only communicate via `.Contracts` projects.
+
+==== Aggregates and Aggregate Roots
+
+[cols="1,1,1",options="header"]
+|===
+|Module |Aggregate Root |Child Entities / Value Objects
+
+|Products
+|`Product` (implements `IAggregateRoot`)
+|`ProductPrice` (VO), `ProductImage` (VO), `ProductStatus` (SmartEnum)
+
+|Products
+|`Category` (implements `IAggregateRoot`)
+|None (simple aggregate)
+
+|Baskets
+|`CustomerBasket` (implements `IAggregateRoot`)
+|`BasketItem` (mutable DTO / value-like object, stored in Redis)
+
+|Orders
+|`Order` (implements `IAggregateRoot`)
+|`OrderItem` (child entity)
+
+|Users
+|`ApplicationUser` (implements `IAggregateRoot`)
+|`Address` (VO, defined in Users.Contracts)
+|===
+
+==== Entities vs Value Objects
+
+* **Value Objects properly implemented**: `ProductPrice` and `ProductImage` extend `ValueObject` with `GetEqualityComponents()` overrides and self-validation
+* **`Address`** is defined in `Users.Contracts` as a shared value object (reusable across modules)
+* **`BasketItem`** does not inherit `EntityBase` or implement `IAggregateRoot`, has no EF-tracked identity (Redis-stored), and uses `productId` as its `Id` - conceptually this is a value object, not an entity. However, it has all public setters (`{ get; set; }`) and a mutable `Update()` method, making it effectively a *mutable DTO* rather than a properly immutable DDD value object
+
+==== Repositories
+
+* Repositories use **Ardalis.Specification** pattern: `IRepository<T>` and `IReadRepository<T>`
+* Concrete implementations (e.g., `OrderRepository<T>`) use `RepositoryBase<T>` from Ardalis
+* Repositories are *constrained to aggregate roots* via the `where T : class, IAggregateRoot` constraint
+* **Baskets module exception**: No repository - uses `IRedisService` directly in handlers (Redis as primary store)
+
+==== Domain Services
+
+* No explicit domain services identified
+* Business logic is encapsulated *within aggregate roots* (e.g., `Product.RemoveStock()`, `Product.AddStock()`, `Order.Factory.Create()`)
+* Cross-aggregate coordination happens via **domain events** dispatched through MediatR
+
+==== Domain Events
+
+The application uses a domain events pattern through:
+
+* `DomainEventBase` (SharedKernel) as the base class
+* `HasDomainEventsBase` with `RegisterDomainEvent()` for event collection
+* `TxBehavior` pipeline behavior that extracts events via `IDomainEventContext` and publishes them after `SaveChanges`, within a transaction
+
+Event flow example: Basket checkout triggers `ProductUpdateQuantityEvent` -> Product module handler reduces stock.
+
+=== 1.5 Architectural Smells & Risks
+
+1. **CheckOut endpoint contains business logic**: The `CheckOut.cs` endpoint orchestrates basket retrieval, mapping, and order creation. This should be an application-level command handler.
+
+2. **Baskets module mixes concerns**: Uses Redis for persistence but domain events are dispatched through EF-based `TxBehavior`. Since `CustomerBasket` lives in Redis (not EF), the domain events registered via `AddItem()`/`UpdateItem()` are never captured by `TxBehavior`, which extracts events via the `IDomainEventContext` abstraction scoped to the EF `DbContext`. Events registered on Redis-loaded in-memory objects are lost on serialization and never reach the publishing pipeline.
+
+3. **Contracts projects expose events and commands, not service interfaces**: The `.Contracts` projects contain domain events (e.g., `ProductUpdateQuantityEvent`), command records (e.g., `AddOrderCommand`), and request DTOs (e.g., `OrderItemCreateRequest`), but no service interfaces (e.g., `IProductService`). While this works for event-driven and command-driven communication, it creates tight coupling to event/command schemas.
+
+4. **No anti-corruption layer**: Modules reference other modules' contract types directly. For example, Baskets directly constructs `OrderItemCreateRequest` and `AddOrderCommand` from `Orders.Contracts`.
+
+5. **Missing domain invariant protection**: Multiple aggregate properties use `{ get; set; }` instead of `{ get; private set; }`: `Product.Quantity`, `Order.Code`, `CustomerBasket.Id`, `CustomerBasket.Items`. This allows direct mutation (e.g., `product.Quantity = -5`) bypassing domain methods like `RemoveStock()` and `AddStock()`, violating aggregate encapsulation.
+
+6. **Empty test projects**: The repository contains `Modulith.Modules.Products.UnitTests` and `Modulith.Modules.Products.IntegrationTests` projects, but they are empty scaffolds — only `GlobalUsings.cs`, `.csproj`, and `xunit.runner.json` with zero actual test classes. No architecture fitness tests exist either. This contrasts sharply with FinnetApp, which has working unit tests, integration tests (with Testcontainers), and architecture enforcement tests (NetArchTest).
+
+=== 1.6 Microservice Extraction Readiness
+
+[cols="1,1",options="header"]
+|===
+|Factor |Assessment
+
+|Separate databases
+|READY - Each module already has its own `DbContext` and connection string (`ProductDb`, `UserDb`, `OrderDb`). Baskets uses Redis.
+
+|Independent deployment
+|PARTIALLY READY - Modules are separate projects but share `SharedKernel`, `Persistence`, and `Infrastructure`. These would need to be duplicated or published as NuGet packages.
+
+|Asynchronous communication
+|NOT READY - Domain events are dispatched *in-process* via MediatR `TxBehavior`. Cross-module commands (e.g., `AddOrderCommand` from checkout) are also in-process. Extracting would require replacing with a message broker.
+
+|Data ownership
+|READY - Each module owns its data. Reports module does not exist (unlike Fitnet), so no cross-schema reads.
+
+|Contracts/APIs
+|PARTIALLY READY - `.Contracts` projects define inter-module contracts, but they contain MediatR-based `ICommand`/`DomainEventBase` types, not HTTP/gRPC contracts.
+|===
+
+---
+
+== 2. FinnetApp (Fitnet) Application
+
+=== 2.1 High-Level Module Diagram
+
+[source,text]
+----
+┌──────────────────────────────────────────────────────────────────────┐
+│                      Fitnet (Single Project)                        │
+│                     Program.cs / Composition Root                    │
+└────────┬──────────────┬──────────────┬──────────────┬────────────────┘
+         │              │              │              │
+         ▼              ▼              ▼              ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+│  Contracts   │ │    Passes    │ │    Offers    │ │   Reports    │
+│   Module     │ │    Module    │ │    Module    │ │    Module    │
+└──────┬───────┘ └───────▲──┬──┘ └──────▲───────┘ └──────────────┘
+       │                 │  │           │                │
+       │   ContractSigned│  │PassExpired│                │
+       │       Event     │  │  Event    │                │
+       └─────────────────┘  └───────────┘                │
+                                                         │
+              Reports ──→ "Passes"."Passes" table        │
+                      (direct SQL via Dapper) ───────────┘
+
+All modules ──→ Common/ (EventBus, BusinessRules, Clock, Validation)
+----
+
+=== 2.2 Module Deep-Dive: Contracts Module
+
+[source,text]
+----
+Fitnet/Contracts/
+├── ContractsModule.cs                    (Module registration: DI + middleware)
+├── ContractsEndpoints.cs                 (Endpoint route mapping)
+├── ContractsApiPaths.cs                  (Route constants)
+│
+├── Data/
+│   ├── Contract.cs                       (Domain Entity with business logic)
+│   └── Database/
+│       ├── ContractsPersistence.cs       (DbContext, schema "Contracts")
+│       ├── ContractEntityConfiguration.cs (EF configuration)
+│       ├── ContractsPersistenceOptions.cs (Connection string config)
+│       ├── DatabaseModule.cs             (DB DI registration)
+│       ├── AutomaticMigrationsExtensions.cs
+│       └── Migrations/                   (6 EF migrations)
+│
+├── PrepareContract/
+│   ├── PrepareContractEndpoint.cs        (Minimal API endpoint)
+│   ├── PrepareContractRequest.cs         (DTO)
+│   ├── PrepareContractRequestValidator.cs (FluentValidation)
+│   └── BusinessRules/
+│       ├── ContractCanBePreparedOnlyForAdultRule.cs
+│       ├── CustomerMustBeSmallerThanMaximumHeightLimitRule.cs
+│       └── PreviousContractHasToBeSignedRule.cs
+│
+└── SignContract/
+    ├── SignContractEndpoint.cs            (Minimal API endpoint)
+    ├── SignContractRequest.cs             (DTO)
+    ├── SignContractRequestValidator.cs    (FluentValidation)
+    ├── Events/
+    │   └── ContractSignedEvent.cs        (Integration Event)
+    └── BusinessRules/
+        └── ContractCanOnlyBeSignedWithin30DaysFromPreparation.cs
+----
+
+=== 2.3 Clean Architecture Analysis
+
+==== Layer Identification
+
+[source,text]
+----
+  ┌──────────────────────────────────────┐
+  │   Endpoints (Presentation)           │
+  │  Minimal API static classes with     │
+  │  inline handler lambdas              │
+  └───────────────────▲──────────────────┘
+                      │
+  ┌───────────────────┴──────────────────┐
+  │   NO SEPARATE Application Layer      │
+  │   (Use cases are inlined in          │
+  │    endpoints or event handlers)      │
+  └───────────────────▲──────────────────┘
+                      │
+  ┌───────────────────┴──────────────────┐
+  │   Domain (entities inside Data/)     │
+  │   Contract.cs, Pass.cs, Offer.cs     │
+  │   Business rules (IBusinessRule)     │
+  └───────────────────▲──────────────────┘
+                      │
+  ┌───────────────────┴──────────────────┐
+  │   Infrastructure (Data/Database/)    │
+  │   DbContexts, configurations,       │
+  │   migrations                         │
+  └──────────────────────────────────────┘
+----
+
+==== Clean Architecture Compliance
+
+[cols="1,1,2",options="header"]
+|===
+|Rule |Status |Details
+
+|Domain has no infra dependencies
+|PARTIAL FAIL
+|Domain entities (`Contract`, `Pass`, `Offer`) live inside `Data/` folders alongside database infrastructure. They are `internal sealed class` entities that are directly used by `DbContext`. However, they do encapsulate business logic via factory methods (`Contract.Prepare()`, `Pass.Register()`, `Offer.PrepareStandardPassExtension()`).
+
+|Application depends only on Domain
+|N/A
+|There is no separate Application layer. Use case logic is inlined directly in endpoint lambdas and event handlers. For example, `PrepareContractEndpoint` queries the DB, creates a `Contract`, and saves it - all in a single lambda.
+
+|Infrastructure depends inward
+|PARTIAL
+|Entities and infrastructure coexist in the same `Data/` folder. There is no inversion - endpoints directly depend on `ContractsPersistence` (the DbContext) rather than abstract repository interfaces.
+
+|Endpoints contain no business logic
+|FAIL
+|Endpoints contain orchestration logic. `SignContractEndpoint` retrieves a contract from the DB, calls domain methods, saves, creates integration events, and publishes them. This is application-level logic residing in the presentation layer.
+|===
+
+=== 2.4 Domain-Driven Design Analysis
+
+==== Bounded Contexts
+
+The application has **4 implicit bounded contexts**, separated by folders (not projects):
+
+1. **Contracts** - Customer contract lifecycle (prepare, sign)
+2. **Passes** - Membership pass management (register, mark expired, list)
+3. **Offers** - Discount offer generation (triggered by pass expiration)
+4. **Reports** - Read-only reporting on pass registrations
+
+Boundaries are *implicit* (folder-level only). Since everything is in one project, any class can reference any other class directly.
+
+==== Aggregates and Aggregate Roots
+
+[cols="1,1,1",options="header"]
+|===
+|Module |Aggregate Root |Child Entities / Value Objects
+
+|Contracts
+|`Contract`
+|None (properties are primitives: `CustomerId`, `PreparedAt`, `SignedAt`, etc.)
+
+|Passes
+|`Pass`
+|None (properties are primitives: `CustomerId`, `From`, `To`, etc.)
+
+|Offers
+|`Offer`
+|None (properties are primitives: `PassId`, `Discount`, etc.)
+
+|Reports
+|None (read-only)
+|N/A
+|===
+
+NOTE: Entities do **not** implement an `IAggregateRoot` marker interface. They are `internal sealed class` with private constructors and static factory methods - a good pattern for encapsulation.
+
+==== Entities vs Value Objects
+
+* **No explicit Value Objects** are identified in the codebase
+* Properties like `Duration` (TimeSpan), `Discount` (decimal) could be modeled as value objects but are kept as primitives
+* This is acceptable given the intentional simplicity of the architecture
+
+==== Repositories
+
+* **No repository pattern** - endpoints and event handlers directly depend on `DbContext` (`ContractsPersistence`, `PassesPersistence`, `OffersPersistence`)
+* The `Reports` module uses `IDatabaseConnectionFactory` + Dapper for raw SQL queries (CQRS-like read side)
+
+==== Domain Services & Business Rule Validation
+
+* No explicit domain services in the traditional DDD sense (services encapsulating cross-entity behavior)
+* **`BusinessRuleValidator`** is a *static utility class* that validates `IBusinessRule` implementations. It is not a domain service but a lightweight validation engine
+* Each `IBusinessRule` implementation (e.g., `ContractCanBePreparedOnlyForAdultRule`, `PreviousContractHasToBeSignedRule`) follows a *Specification-like pattern* with `IsMet()` and `Error` properties
+* Business rules are invoked *inside domain entities* (e.g., `Contract.Prepare()` calls `BusinessRuleValidator.Validate(...)`) - this is good DDD practice, keeping invariant validation within the aggregate boundary
+
+==== Integration Events
+
+* Events implement `IIntegrationEvent : INotification` (MediatR)
+* Event handlers are in the *consuming module*, referencing the *producing module's* event type directly
+* `InMemoryEventBus` wraps MediatR for publishing
+
+=== 2.5 Architectural Smells & Risks
+
+1. **No project-level module separation**: All modules live in a single `.csproj`. A developer can accidentally reference internal types across module boundaries. The `internal` access modifier provides *some* protection, but cross-module event handlers already demonstrate direct coupling (e.g., `Passes` references `Contracts.SignContract.Events.ContractSignedEvent`).
+
+2. **No Application Layer**: Business orchestration logic is spread across endpoints and event handlers. There are no service/use case classes to encapsulate and test application logic independently.
+
+3. **Domain entities in Data/ folder**: Entities are collocated with database infrastructure, blurring the conceptual boundary between domain and persistence. While pragmatic, it makes it harder to enforce dependency rules.
+
+4. **Direct DbContext usage in endpoints**: Endpoints directly inject `ContractsPersistence`, `PassesPersistence`, etc. This couples presentation to infrastructure. No repository abstraction exists.
+
+5. **Cross-module direct type references**: `Passes.RegisterPass.ContractSignedEventHandler` directly imports `Contracts.SignContract.Events.ContractSignedEvent`. If modules were extracted, these types would need to be shared or events redefined.
+
+6. **Reports module reads across schema boundaries**: The report data retriever executes SQL against the `"Passes"."Passes"` table, which belongs to the Passes module. This breaks data ownership principles.
+
+7. **No transactional outbox pattern**: Events are published *after* `SaveChangesAsync()` but *not* within a transaction. If the event publish fails, the state change is saved but downstream modules are not notified.
+
+=== 2.6 Microservice Extraction Readiness
+
+[cols="1,1",options="header"]
+|===
+|Factor |Assessment
+
+|Separate databases
+|PARTIALLY READY - Each module has its own DbContext with a separate PostgreSQL schema (`Contracts`, `Passes`, `Offers`). However, Reports reads directly from the Passes schema.
+
+|Independent deployment
+|NOT READY - All modules are in a single project. Extraction requires splitting into separate projects first.
+
+|Asynchronous communication
+|NOT READY - Uses `InMemoryEventBus` (MediatR in-process). Would need to be replaced with RabbitMQ, Kafka, or similar.
+
+|Data ownership
+|PARTIALLY READY - Good schema separation, but Reports module violates it by querying Passes data directly.
+
+|Contracts/APIs
+|NOT READY - No explicit module interfaces or contracts projects. Modules reference each other's internal event types directly.
+|===
+
+---
+
+== 3. Comparative Summary
+
+[cols="1,1,1",options="header"]
+|===
+|Aspect |Modulith |FinnetApp (Fitnet)
+
+|Project Structure
+|Multi-project: 13 projects (4 modules + 4 contracts + SharedKernel + Persistence + Infrastructure + WebApi)
+|Single project with folder-based module separation
+
+|Module Boundaries
+|Explicit (project-level + `.Contracts` projects)
+|Implicit (folder-level, `internal` access modifier + NetArchTest enforcement)
+
+|Clean Architecture
+|Well-layered: Domain / UseCases / Endpoints / Infrastructure
+|Minimal layering: entities in Data/, no Application layer, logic in endpoints
+
+|DDD Maturity
+|Higher: `IAggregateRoot`, `ValueObject`, `EntityBase`, `DomainEventBase`, Specifications, Repository pattern
+|Lower but intentional: factory methods, business rules engine, no marker interfaces or value objects
+
+|CQRS
+|Yes - Commands/Queries via MediatR with dedicated handlers
+|Partial - Endpoints handle commands inline; Reports uses Dapper for read model (CQRS-like)
+
+|Inter-Module Communication
+|Domain events via `.Contracts` + MediatR, commands across modules
+|Integration events via `InMemoryEventBus` (MediatR), direct type references
+
+|Persistence
+|Separate DbContexts + connection strings per module; Redis for Baskets
+|Separate DbContexts + schemas per module; Dapper for Reports reads
+
+|Microservice Readiness
+|Higher - separate databases, explicit contracts, repository abstractions
+|Lower - single project, no contracts, direct DbContext usage, cross-schema reads
+
+|Boundary Enforcement
+|Compile-time (project references prevent invalid imports)
+|Test-time (NetArchTest rules verify module isolation + event-only communication)
+
+|Architecture Governance
+|Implicit (conventions, code review)
+|Explicit (12 ADRs documenting rationale for every major decision)
+
+|Testing
+|Empty scaffolds only (UnitTests and IntegrationTests projects exist but contain zero test classes; no architecture tests)
+|Working three-tier test strategy: unit tests (xUnit + Bogus), integration tests (Testcontainers), architecture fitness tests (NetArchTest) + `TimeProvider` for deterministic time
+
+|Intentional Simplicity
+|Lower - more patterns and abstractions upfront
+|Higher - deliberately simple, pragmatic, minimal ceremony
+|===
+
+== 4. Key Findings
+
+=== What Modulith Does Well
+* Strong project-level module separation with `.Contracts` as public APIs
+* Proper DDD building blocks in `SharedKernel` (EntityBase, IAggregateRoot, ValueObject, DomainEventBase)
+* CQRS with MediatR pipeline behaviors (validation, logging, transactions)
+* Transactional domain event dispatching via `TxBehavior`
+* Repository pattern constrained to aggregate roots
+* Per-module database separation (separate connection strings)
+
+=== What Modulith Could Improve
+* Move checkout orchestration from endpoint to application-layer command handler
+* Address potential inconsistency between Redis-based Baskets and EF-based domain event dispatching
+* Add domain invariant protection (make setters private/internal, use methods for state changes)
+* Consider adding anti-corruption layers between modules
+* **Implement actual tests**: Unit and integration test projects are empty scaffolds with no test classes. Add architecture fitness tests (like FinnetApp's NetArchTest rules) to enforce module boundaries at test time
+
+=== What FinnetApp Does Well
+* Intentional simplicity - avoids premature abstraction
+* Good domain encapsulation via private constructors + static factory methods
+* Business rules engine pattern (Specification-like `IBusinessRule` implementations) separates validation concerns cleanly
+* Each module has its own database schema (logical separation)
+* Event-driven communication between modules (clear event chain: Contract signed -> Pass registered -> Pass expired -> Offer prepared)
+* **Architecture fitness tests** (`Fitnet.ArchitectureTests`): NetArchTest rules enforce module isolation, event-only cross-module communication, and business rule purity — compensating for the lack of project-level boundaries
+* **12 Architecture Decision Records** documenting rationale for single-project structure, vertical slices, in-memory event bus, `internal sealed` default, and other key decisions
+* **`TimeProvider` abstraction** injected across all modules for deterministic testability
+
+=== What FinnetApp Could Improve
+* Extract modules into separate projects for stronger boundary enforcement
+* Introduce an Application layer (services/use cases) between endpoints and domain
+* Separate domain entities from Data/ folder
+* Add module contract interfaces (public API) for inter-module communication
+* Fix Reports module to not read Passes data directly (use events or API instead)
+* Add transactional outbox pattern to ensure event reliability
