@@ -1,0 +1,43 @@
+= Bounded Context: Offers Module
+
+== Module Name
+
+Offers
+
+== Responsibilities
+
+The Offers module is responsible for:
+
+* Preparing discount offers for customers whose gym passes have expired
+* Calculating standard pass extension offers (currently 10% discount, valid for 1 year)
+* Storing offer data (customer, discount, validity period)
+* Publishing an `OfferPrepareEvent` when a new offer is created
+
+The module reacts to the `PassExpiredEvent` from the Passes module and automatically generates a renewal offer for the customer.
+
+== Not Responsible For
+
+* Managing gym passes or their lifecycle (owned by Passes module)
+* Managing contracts or signing workflows (owned by Contracts module)
+* Reporting or analytics (owned by Reports module)
+* Customer management or authentication
+* Payment processing or offer acceptance/redemption
+
+== Data Ownership
+
+The Offers module owns the following data in the `"Offers"` database schema:
+
+* **Offers table** — each record contains:
+** `Id` — unique offer identifier
+** `CustomerId` — reference to the customer
+** `PreparedAt` — when the offer was created
+** `Discount` — discount percentage (e.g. 0.1 = 10%)
+** `OfferedFromDate` — start of the offer validity
+** `OfferedFromTo` — end of the offer validity
+
+The module does not own or directly access data from Passes, Contracts, or Reports schemas.
+
+== Integration Points
+
+* **Inbound event:** `PassExpiredEvent` (from Passes module) — triggers offer creation
+* **Outbound event:** `OfferPrepareEvent` — notifies other modules that an offer was prepared
