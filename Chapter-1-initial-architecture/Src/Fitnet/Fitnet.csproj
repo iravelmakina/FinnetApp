@@ -33,5 +33,9 @@
         <Link>Contracts.http</Link>
       </Content>
     </ItemGroup>
-  
+
+    <ItemGroup>
+        <ProjectReference Include="..\Modules\Offers\Fitnet.Offers.Infrastructure\Fitnet.Offers.Infrastructure.csproj" />
+    </ItemGroup>
+
 </Project>
