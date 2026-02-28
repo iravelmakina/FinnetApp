@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Outbox;
 using Repositories;
 
 public static class OffersInfrastructureModule
@@ -19,11 +20,16 @@ public static class OffersInfrastructureModule
         {
             var persistenceOptions = serviceProvider.GetRequiredService<IOptions<OffersPersistenceOptions>>();
             var connectionString = persistenceOptions.Value.Offers;
-            options.UseNpgsql(connectionString);
+            options.UseNpgsql(connectionString, npgsqlOptions =>
+            {
+                npgsqlOptions.MigrationsHistoryTable("__EFMigrationsHistory", "Offers");
+            });
         });
 
         services.AddScoped<IOfferRepository, OfferRepository>();
         services.AddScoped<IOffersService, OffersService>();
+
+        services.AddHostedService<OutboxProcessorService>();
 
         return services;
     }
