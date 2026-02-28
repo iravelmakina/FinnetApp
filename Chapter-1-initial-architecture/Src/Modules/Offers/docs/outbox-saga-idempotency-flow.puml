@@ -24,7 +24,7 @@ App --> Handler : PrepareOfferResult(offerId, customerId)
 
 Handler -> IdemStore : StoreAsync(key, offerId, nowDate, ct)
 IdemStore -> DB : INSERT INTO IdempotencyKeys\n(Key='PassExpired-{PassId}', Result=offerId, CreatedAt)
-Handler --> Event : ✅ Completed
+Handler --> Event : Completed
 
 == Background Processing ==
 
@@ -70,8 +70,8 @@ Handler -> IdemStore : GetResultAsync(key)
 IdemStore -> DB : SELECT * FROM IdempotencyKeys\nWHERE Key = 'PassExpired-{PassId}'
 IdemStore --> Handler : offerId (existing result found!)
 
-note over Handler: ✅ Idempotency key found!\n**Early exit** - no duplicate work\nDon't call service, don't create offer
+note over Handler: Idempotency key found!\n**Early exit** - no duplicate work\nDon't call service, don't create offer
 
-Handler --> Event : ✅ Completed (idempotent)\n(No new Offer created)
+Handler --> Event : Completed (idempotent)\n(No new Offer created)
 
 @enduml
