@@ -1,4 +1,4 @@
-namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.Outbox;
+namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.BackgroundJobs;
 
 using System.Diagnostics.CodeAnalysis;
 using Database;

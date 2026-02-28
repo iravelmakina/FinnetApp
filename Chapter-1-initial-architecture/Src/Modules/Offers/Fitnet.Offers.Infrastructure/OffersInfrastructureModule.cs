@@ -1,13 +1,13 @@
 namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure;
 
 using Application;
+using BackgroundJobs;
 using Database;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Outbox;
 using Repositories;
 
 public static class OffersInfrastructureModule

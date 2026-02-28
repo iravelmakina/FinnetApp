@@ -2,7 +2,6 @@ namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.Database;
 
 using Domain;
 using Microsoft.EntityFrameworkCore;
-using Outbox;
 
 internal sealed class OffersPersistence(DbContextOptions<OffersPersistence> options) : DbContext(options)
 {

@@ -3,7 +3,6 @@ namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.Repositories;
 using Application;
 using Database;
 using Domain;
-using Outbox;
 
 internal sealed class OfferRepository(OffersPersistence persistence) : IOfferRepository
 {
