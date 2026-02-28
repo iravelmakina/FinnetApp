@@ -23,8 +23,4 @@
         <InternalsVisibleTo Include="EvolutionaryArchitecture.Fitnet.ArchitectureTests" />
     </ItemGroup>
 
-    <ItemGroup>
-      <Folder Include="SuperSimpleArchitecture\Fitnet\Migrations\OffersPersistenceMigrations\" />
-    </ItemGroup>
-
 </Project>
