@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace SuperSimpleArchitecture.Fitnet.Migrations.OffersPersistenceMigrations
 {
     [DbContext(typeof(OffersPersistence))]
-    [Migration("20260303082028_AddOutboxMessages")]
-    partial class AddOutboxMessages
+    [Migration("20260308212607_InitialCreate")]
+    partial class InitialCreate
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -78,6 +78,33 @@ namespace SuperSimpleArchitecture.Fitnet.Migrations.OffersPersistenceMigrations
                     b.HasIndex("ProcessedAt");
 
                     b.ToTable("OutboxMessages", "Offers");
+                });
+
+            modelBuilder.Entity("EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.Saga.OfferSaga", b =>
+                {
+                    b.Property<Guid>("SagaId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CorrelationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("SagaId");
+
+                    b.HasIndex("CorrelationId")
+                        .IsUnique();
+
+                    b.ToTable("OfferSagas", "Offers");
                 });
 #pragma warning restore 612, 618
         }

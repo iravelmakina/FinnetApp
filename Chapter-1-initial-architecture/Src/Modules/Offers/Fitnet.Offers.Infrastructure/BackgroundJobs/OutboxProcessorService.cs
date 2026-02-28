@@ -1,6 +1,7 @@
 namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.BackgroundJobs;
 
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,11 +52,42 @@ internal sealed class OutboxProcessorService(
                 message.Type,
                 message.Payload);
 
+            var offerId = ExtractOfferIdFromPayload(message.Payload);
+            if (offerId.HasValue)
+            {
+                var saga = await persistence.OfferSagas
+                    .FirstOrDefaultAsync(s => s.CorrelationId == offerId.Value, cancellationToken);
+
+                if (saga is not null)
+                {
+                    saga.Complete(DateTimeOffset.UtcNow);
+                    logger.LogInformation("Saga {SagaId} completed for Offer {OfferId}", saga.SagaId, offerId);
+                }
+            }
+
             message.ProcessedAt = DateTimeOffset.UtcNow;
         }
 
         await persistence.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation("Processed {Count} outbox messages", unprocessedMessages.Count);
+    }
+
+    private static Guid? ExtractOfferIdFromPayload(string payload)
+    {
+        try
+        {
+            var json = JsonDocument.Parse(payload);
+            if (json.RootElement.TryGetProperty("Id", out var idElement))
+            {
+                return Guid.Parse(idElement.GetString()!);
+            }
+        }
+        catch
+        {
+            // Ignore parsing errors
+        }
+
+        return null;
     }
 }

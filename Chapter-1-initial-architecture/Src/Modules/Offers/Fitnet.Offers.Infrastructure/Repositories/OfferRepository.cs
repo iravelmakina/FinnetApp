@@ -13,6 +13,9 @@ internal sealed class OfferRepository(OffersPersistence persistence) : IOfferRep
         var outbox = OutboxMessage.Create(outboxMessage.Type, outboxMessage.Payload, outboxMessage.CreatedAt);
         persistence.OutboxMessages.Add(outbox);
 
+        var saga = OfferSaga.Start(offer.Id, outboxMessage.CreatedAt);
+        persistence.OfferSagas.Add(saga);
+
         await persistence.SaveChangesAsync(cancellationToken);
     }
 }

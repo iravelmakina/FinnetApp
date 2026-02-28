@@ -5,7 +5,10 @@ using Domain;
 
 internal sealed class OffersService(IOfferRepository offerRepository) : IOffersService
 {
-    public async Task<PrepareOfferResult> PrepareStandardPassExtensionAsync(Guid customerId, DateTimeOffset nowDate, CancellationToken cancellationToken)
+    public async Task<PrepareOfferResult> PrepareStandardPassExtensionAsync(
+        Guid customerId,
+        DateTimeOffset nowDate,
+        CancellationToken cancellationToken)
     {
         var offer = Offer.PrepareStandardPassExtension(customerId, nowDate);
 
