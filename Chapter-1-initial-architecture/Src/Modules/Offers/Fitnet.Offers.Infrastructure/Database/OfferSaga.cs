@@ -1,4 +1,4 @@
-namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.Saga;
+namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.Database;
 
 internal sealed class OfferSaga
 {

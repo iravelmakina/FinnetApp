@@ -53,18 +53,32 @@ internal sealed class OutboxProcessorService(
                 message.Payload);
 
             var offerId = ExtractOfferIdFromPayload(message.Payload);
-            if (offerId.HasValue)
+            if (!offerId.HasValue)
             {
-                var saga = await persistence.OfferSagas
-                    .FirstOrDefaultAsync(s => s.CorrelationId == offerId.Value, cancellationToken);
-
-                if (saga is not null)
-                {
-                    saga.Complete(DateTimeOffset.UtcNow);
-                    logger.LogInformation("Saga {SagaId} completed for Offer {OfferId}", saga.SagaId, offerId);
-                }
+                logger.LogWarning("Failed to extract OfferId from payload, marking as processed: {Payload}", message.Payload);
+                message.ProcessedAt = DateTimeOffset.UtcNow; // Bad data won't fix itself
+                continue;
             }
 
+            var saga = await persistence.OfferSagas
+                .FirstOrDefaultAsync(s => s.CorrelationId == offerId.Value, cancellationToken);
+
+            if (saga is null)
+            {
+                logger.LogWarning("Saga not found for OfferId {OfferId}, marking as processed", offerId);
+                message.ProcessedAt = DateTimeOffset.UtcNow; // Saga doesn't exist, won't appear on retry
+                continue;
+            }
+
+            if (saga.Status == SagaStatus.Completed)
+            {
+                logger.LogInformation("Saga {SagaId} already completed, skipping", saga.SagaId);
+                message.ProcessedAt = DateTimeOffset.UtcNow; // Idempotent
+                continue;
+            }
+
+            saga.Complete(DateTimeOffset.UtcNow);
+            logger.LogInformation("Saga {SagaId} completed for Offer {OfferId}", saga.SagaId, offerId);
             message.ProcessedAt = DateTimeOffset.UtcNow;
         }
 
@@ -83,9 +97,13 @@ internal sealed class OutboxProcessorService(
                 return Guid.Parse(idElement.GetString()!);
             }
         }
-        catch
+        catch (JsonException)
         {
-            // Ignore parsing errors
+            // Invalid JSON - permanent failure, caller will log and mark as processed
+        }
+        catch (FormatException)
+        {
+            // Invalid GUID - permanent failure, caller will log and mark as processed
         }
 
         return null;
