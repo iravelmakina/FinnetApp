@@ -28,6 +28,7 @@ public static class OffersInfrastructureModule
 
         services.AddScoped<IOfferRepository, OfferRepository>();
         services.AddScoped<IOffersService, OffersService>();
+        services.AddScoped<IIdempotencyKeyStore, IdempotencyKeyStore>();
 
         services.AddHostedService<OutboxProcessorService>();
 
