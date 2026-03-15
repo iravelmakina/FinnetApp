@@ -1,0 +1,77 @@
+@startuml Outbox + Saga + Idempotency Flow
+
+participant "PassExpiredEvent\n(from EventBus)" as Event
+participant "PassExpiredEventHandler\n(Handler)" as Handler
+participant "IdempotencyKeyStore" as IdemStore
+participant "OffersService\n(Application)" as App
+database "Database\n(OffersPersistence)" as DB
+participant "OutboxProcessor\n(BackgroundService)" as OP
+
+== First Request (New Pass Expiration) ==
+
+Event -> Handler : Handle(PassExpiredEvent)\nPassId, CustomerId
+
+Handler -> Handler : Generate key:\n"PassExpired-{PassId}"
+
+Handler -> IdemStore : GetResultAsync(key)
+IdemStore -> DB : SELECT * FROM IdempotencyKeys\nWHERE Key = 'PassExpired-{PassId}'
+IdemStore --> Handler : null (key not found)
+
+Handler -> App : PrepareStandardPassExtensionAsync\n(customerId, nowDate, ct)
+App -> App : Create Offer
+App -> DB : Save:\n- Offer (Id, CustomerId, ...)\n- OutboxMessage (Type, Payload={Id, CustomerId}, ...)\n- OfferSaga (CorrelationId=OfferId, Status=Started)
+App --> Handler : PrepareOfferResult(offerId, customerId)
+
+Handler -> IdemStore : StoreAsync(key, offerId, nowDate, ct)
+IdemStore -> DB : INSERT INTO IdempotencyKeys\n(Key='PassExpired-{PassId}', Result=offerId, CreatedAt)
+Handler --> Event : Completed
+
+== Background Processing ==
+
+OP -> DB : SELECT * FROM OutboxMessages\nWHERE ProcessedAt IS NULL\nLIMIT 100
+DB --> OP : [OutboxMessage]
+
+loop For each unprocessed message
+    OP -> OP : Extract OfferId from Payload\n(parse "Id" property)
+
+    alt OfferId not found
+        OP -> OP : Log warning
+        OP -> DB : UPDATE OutboxMessages\nSET ProcessedAt = NOW()
+        note right: Bad data - mark as processed\nto prevent blocking queue
+    else OfferId found
+        OP -> DB : SELECT * FROM OfferSagas\nWHERE CorrelationId = OfferId
+        DB --> OP : OfferSaga or null
+
+        alt Saga not found
+            OP -> OP : Log warning
+            OP -> DB : UPDATE OutboxMessages\nSET ProcessedAt = NOW()
+        else Saga found
+            alt saga.Status == Completed
+                OP -> OP : Log: Already completed
+                note right: Status check prevents\nre-completing saga
+            else saga.Status != Completed
+                OP -> OP : saga.Complete(nowDate)
+                OP -> DB : UPDATE OfferSagas\nSET Status='Completed', UpdatedAt=...
+            end
+            OP -> DB : UPDATE OutboxMessages\nSET ProcessedAt = NOW()
+        end
+    end
+end
+
+OP --> OP : Log: "Processed N outbox messages"
+
+== Second Request (Duplicate - Same Pass Expiration) ==
+
+Event -> Handler : Handle(PassExpiredEvent)\n**SAME PassId** (retry/duplicate)
+
+Handler -> Handler : Generate key:\n"PassExpired-{PassId}"
+
+Handler -> IdemStore : GetResultAsync(key)
+IdemStore -> DB : SELECT * FROM IdempotencyKeys\nWHERE Key = 'PassExpired-{PassId}'
+IdemStore --> Handler : offerId (existing result found!)
+
+note over Handler: Idempotency key found!\n**Early exit** - no duplicate work\nDon't call service, don't create offer
+
+Handler --> Event : Completed (idempotent)\n(No new Offer created)
+
+@enduml

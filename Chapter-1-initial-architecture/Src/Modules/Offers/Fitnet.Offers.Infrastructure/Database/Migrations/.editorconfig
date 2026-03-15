@@ -1,0 +1,24 @@
+# Override strict rules for EF Core generated migration files
+root = false
+
+[*.cs]
+# Allow block-scoped namespaces (EF Core 10 generates these)
+csharp_style_namespace_declarations = block_scoped:none
+dotnet_diagnostic.IDE0161.severity = none
+
+# Allow usings outside namespace (EF Core 10 default)
+csharp_using_directive_placement = outside_namespace:none
+dotnet_diagnostic.IDE0065.severity = none
+
+# Allow unnecessary usings in auto-generated code
+dotnet_diagnostic.IDE0005.severity = none
+
+# Allow formatting differences
+dotnet_diagnostic.IDE0055.severity = none
+
+
+# Allow expression body preferences
+dotnet_diagnostic.IDE0022.severity = none
+
+# Allow empty methods in generated code
+dotnet_diagnostic.S1186.severity = none
