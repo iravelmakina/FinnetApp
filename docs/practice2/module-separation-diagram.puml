@@ -1,0 +1,43 @@
+@startuml
+package "Fitnet (Main API)" {
+    [OffersModule]
+    [PassExpiredEventHandler]
+}
+
+package "Offers.Application" {
+    [IOffersService]
+    [IOfferRepository]
+    [OffersService] ..|> [IOffersService]
+    [OffersService] --> [IOfferRepository]
+}
+
+package "Offers.Domain" {
+    [Offer]
+}
+
+package "Offers.Infrastructure" {
+    [OfferRepository] ..|> [IOfferRepository]
+    [OffersPersistence]
+    [OfferRepository] --> [OffersPersistence]
+}
+
+[OffersModule] --> [PassExpiredEventHandler]
+[PassExpiredEventHandler] --> [IOffersService]
+[OffersService] --> [Offer]
+[OffersPersistence] --> [Offer]
+
+note right of "Offers.Domain"
+  No dependencies.
+  Pure business logic.
+end note
+
+note right of "Offers.Application"
+  Depends on Domain only.
+  Defines contracts (interfaces).
+end note
+
+note right of "Offers.Infrastructure"
+  Depends on Application + Domain.
+  Implements persistence.
+end note
+@enduml

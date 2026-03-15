@@ -1,11 +1,17 @@
-namespace EvolutionaryArchitecture.Fitnet.Offers.Data.Database;
+namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure;
 
+using Application;
+using Database;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Repositories;
 
-internal static class DatabaseModule
+public static class OffersInfrastructureModule
 {
-    internal static IServiceCollection AddDatabase(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddOffersModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<OffersPersistenceOptions>(configuration.GetSection(OffersPersistenceOptions.SectionName));
         services.AddOptionsWithValidateOnStart<OffersPersistenceOptions>();
@@ -16,10 +22,13 @@ internal static class DatabaseModule
             options.UseNpgsql(connectionString);
         });
 
+        services.AddScoped<IOfferRepository, OfferRepository>();
+        services.AddScoped<IOffersService, OffersService>();
+
         return services;
     }
 
-    internal static IApplicationBuilder UseDatabase(this IApplicationBuilder applicationBuilder)
+    public static IApplicationBuilder UseOffersModule(this IApplicationBuilder applicationBuilder)
     {
         applicationBuilder.UseAutomaticMigrations();
 

@@ -1,0 +1,28 @@
+= Microservice Extraction Plan: Offers Module
+
+== API
+
+If the Offers module were extracted as a standalone microservice, it would expose:
+
+* `POST /api/offers/pass-extension` — create a standard pass extension offer for a customer
+* `GET /api/offers/{offerId}` — retrieve offer details
+* `GET /api/offers?customerId={customerId}` — list offers for a customer
+
+== Data Ownership
+
+The Offers microservice would own:
+
+* Its own PostgreSQL database (or dedicated schema) with the `Offers` table
+* Full control over the `Offers` schema — no other service reads or writes to it directly
+
+== Communication with Other Modules
+
+* **Inbound:** Subscribe to `PassExpiredEvent` via a message broker (e.g. RabbitMQ or Kafka) instead of the current in-memory event bus. When a pass expires in the Passes service, the Offers service receives the event asynchronously and creates an offer.
+* **Outbound:** Publish `OfferPreparedEvent` to the message broker so other services (e.g. Notifications) can react.
+* **Synchronous fallback:** If another service needs offer data, it calls the Offers REST API. No direct database access across service boundaries.
+
+== Key Changes Required
+
+* Replace the in-memory `IEventBus` with a message broker consumer/producer
+* Add its own HTTP host (separate `Program.cs` and deployment)
+* Remove the direct project reference from the main application — communicate only via events and HTTP

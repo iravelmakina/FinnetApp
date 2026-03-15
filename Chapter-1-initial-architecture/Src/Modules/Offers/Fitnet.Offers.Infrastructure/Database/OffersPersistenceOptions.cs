@@ -1,4 +1,4 @@
-﻿namespace EvolutionaryArchitecture.Fitnet.Offers.Data.Database;
+namespace EvolutionaryArchitecture.Fitnet.Offers.Infrastructure.Database;
 
 using System.ComponentModel.DataAnnotations;
 
